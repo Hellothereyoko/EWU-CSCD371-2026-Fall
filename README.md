@@ -8,6 +8,12 @@ Both endpoints are intentionally unreliable. Any request may succeed or fail in 
 
 **No starting code is provided.** Create your own `.slnx` solution, class library, and test project. You may reuse your Assignment 7 and 8 models, but this assignment must build and test independently.
 
+## DATES
+
+Homework is Due on Monday, November 23.
+Peer Review is due by Wednesday, November 25.
+Final Corrections are due by Monday, November 30.
+
 ## Reading
 
 - Essential C#: Exception Handling, including [Guidelines for Exception Handling](https://essentialcsharp.com/guidelines-for-exception-handling#guidelines-for-exception-handling).
