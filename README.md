@@ -110,7 +110,7 @@ We expect every disposable resource you create or are handed to be cleaned up de
 
 ## Fundamentals
 
-- Target all projects at .NET 10 (`net10.0`) or .NET 11 (`net11.0`) and use the latest `LangVersion`. ❌✔
+- Target all projects at .NET 10 (`net10.0`) or .NET 11 (`net11.0`; you will need to fix the `global.json` if you go this route) and use the latest `LangVersion`. ❌✔
 - Enable nullable reference types, .NET analyzers, and code style enforcement for all projects. ❌✔
 - Ensure there are no build errors or warnings, including analyzer warnings. ❌✔
 - All of the above should be unit tested. ❌✔
