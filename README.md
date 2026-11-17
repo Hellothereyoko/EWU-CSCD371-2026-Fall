@@ -10,9 +10,9 @@ Both endpoints are intentionally unreliable. Any request may succeed or fail in 
 
 ## DATES
 
-Homework is Due on Monday, November 23.
-Peer Review is due by Wednesday, November 25.
-Final Corrections are due by Monday, November 30.
+Homework is Due on Monday, November 23 at 11:59PM.
+Peer Review is due by Wednesday, November 25 at 11:59PM.
+Final Corrections are due by Monday, November 30 at 11:59PM.
 
 ## Reading
 
