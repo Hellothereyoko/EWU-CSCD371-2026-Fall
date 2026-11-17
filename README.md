@@ -13,6 +13,7 @@ Both endpoints are intentionally unreliable. Any request may succeed or fail in 
 - Essential C#: Exception Handling, including [Guidelines for Exception Handling](https://essentialcsharp.com/guidelines-for-exception-handling#guidelines-for-exception-handling).
 - Essential C#: Task-Based Asynchronous Pattern (`async`/`await`, `CancellationToken`, `Task.WhenAll`).
 - [`HttpClient.GetStringAsync`](https://learn.microsoft.com/dotnet/api/system.net.http.httpclient.getstringasync) and its related methods.
+- [HttpClient Guidelines](https://learn.microsoft.com/dotnet/fundamentals/networking/http/httpclient-guidelines)
 - Essential C#: LINQ with Standard Query Operators.
 - Essential C#: Resource cleanup (`IDisposable`, `IAsyncDisposable`, `using` statements/declarations, and `try`/`finally`).
 - Review the exception handling guidelines covered in class.
@@ -63,6 +64,7 @@ While developing or testing, you can force a mode with `?code=None`, `?code=Inva
 - Download the people CSV asynchronously and parse each row into a person model. ❌✔
 - Validate the data you receive from **both** endpoints. Decide, and document, what makes a person's data invalid. ❌✔
 - A person with bad data is **removed**, wherever in the process the problem is discovered. Do not attempt to repair it, and do not stop the whole run because of one bad person. ❌✔
+- Report what was removed and why (for example, a summary of rejected rows and their reasons). Do not silently discard people. ❌✔
 
 ### Enrich with city and state
 
@@ -74,8 +76,7 @@ While developing or testing, you can force a mode with `?code=None`, `?code=Inva
 
 - Honor a caller-supplied `CancellationToken`. ❌✔
 - Catch only failures you can recover from. Let unexpected exceptions propagate with their original stack traces. ❌✔
-- If the **people CSV itself** cannot be downloaded after your retries, fail the run with an exception. Do not write a partial or empty file as though it succeeded. ❌✔
-- Report what was removed and why (for example, a summary of rejected rows and their reasons). Do not silently discard people. ❌✔
+- If the **people CSV itself** cannot be downloaded, fail the run with an exception. Do not write a partial or empty file as though it succeeded. ❌✔
 
 ### Async/await
 
@@ -105,8 +106,7 @@ We expect every disposable resource you create or are handed to be cleaned up de
 ## Extra Credit
 
 - Add a circuit-breaker or backoff with jitter, and test it. ❌✔
-- Stream the results with `IAsyncEnumerable<T>` instead of building the whole list first. ❌✔
-- Many people share the same ZIP code. Make sure each ZIP code is looked up at most once, even when several lookups for it are in flight at the same time. ❌✔
+- Use a tool to generate an HttpClient wrapper from the OpenAPI specification (Kiota, NSwag, and Swagger are things you want to research). Use only the generated wrapper in your application. The OpenAPI spec can be found at `https://mayhem-marmot-api.livelystone-63fe914c.westus.azurecontainerapps.io/openapi/v1.json`. ❌✔
 
 ## Fundamentals
 
