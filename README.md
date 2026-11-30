@@ -1,123 +1,89 @@
-# Assignment 9 - Resilient People Enricher
+# Assignment 10 - Thread-Safe ZIP Lookup Cache
 
 ## Overview
 
-Download a CSV of people from one endpoint, look up each person's **city** and **state** from a second endpoint, and write a final CSV that contains only the people you could fully and correctly enrich. The purpose of this assignment is to combine **exception handling**, **async/await**, and **LINQ** while talking to services that misbehave on purpose.
+This assignment uses the same ZIP lookup theme as Assignment 9, but is a **standalone class-library exercise**, not a continuation of your Assignment 8 or 9 code. You will build a cache that many callers can use **at the same time** without corrupting its data, without making duplicate lookups, and without letting one caller's failure or cancellation break things for everyone else.
 
-Both endpoints are intentionally unreliable. Any request may succeed or fail in unexpected ways. The failure mode is random, so **the same program can pass one run and fail the next**. Your job is to make it succeed every time.
+The purpose of this assignment is to learn **thread safety and synchronization** (`Lock`, `Interlocked`, `TaskCompletionSource<T>`) while reinforcing **async/await**, **exception handling**, and **testing**.
 
-**No starting code is provided.** Create your own `.slnx` solution, class library, and test project. You may reuse your Assignment 7 and 8 models, but this assignment must build and test independently.
+This assignment is intentionally smaller than Assignments 8 and 9. You do **not** need the previous assignments' code, the people-enrichment pipeline, or the Assignment 9 endpoints.
 
 ## DATES
 
-- Homework is Due on Monday, November 23 at 11:59PM.
-- Peer Review is due by Wednesday, November 25 at 11:59PM.
-- Final Corrections are due by Monday, November 30 at 11:59PM.
+- Homework is due on Monday, December 7 at 11:59PM.
+- Peer review is due by Wednesday, December 9 at 11:59PM.
+- Final corrections are due by Thursday, December 10 at 11:59PM.
 
 ## Reading
 
-- Essential C#: Exception Handling, including [Guidelines for Exception Handling](https://essentialcsharp.com/guidelines-for-exception-handling#guidelines-for-exception-handling).
-- Essential C#: Task-Based Asynchronous Pattern (`async`/`await`, `CancellationToken`, `Task.WhenAll`).
-- [`HttpClient.GetStringAsync`](https://learn.microsoft.com/dotnet/api/system.net.http.httpclient.getstringasync) and its related methods.
-- [HttpClient Guidelines](https://learn.microsoft.com/dotnet/fundamentals/networking/http/httpclient-guidelines)
-- Essential C#: LINQ with Standard Query Operators.
-- Essential C#: Resource cleanup (`IDisposable`, `IAsyncDisposable`, `using` statements/declarations, and `try`/`finally`).
-- Review the exception handling guidelines covered in class.
+- Essential C#: Thread Synchronization (`lock`, `System.Threading.Lock`, `Interlocked`, concurrent collections).
+- Essential C#: Task-Based Asynchronous Pattern (`TaskCompletionSource<T>`, cancellation).
+- The in-class synchronization samples, especially `01-RaceCondition.cs`, `04-LockType.cs`, `09-ConcurrentCollections.cs`, and `14-TaskCompletionSource.cs`.
+- [`System.Threading.Lock`](https://learn.microsoft.com/dotnet/api/system.threading.lock), [`Interlocked`](https://learn.microsoft.com/dotnet/api/system.threading.interlocked), [`TaskCompletionSource<TResult>`](https://learn.microsoft.com/dotnet/api/system.threading.tasks.taskcompletionsource-1), and [`Task.WaitAsync`](https://learn.microsoft.com/dotnet/api/system.threading.tasks.task.waitasync).
 
-## The Endpoints
+## Starter Code
 
-Base URL: `https://mayhem-marmot-api.livelystone-63fe914c.westus.azurecontainerapps.io`
+Start from the supplied `Assignment\Assignment.slnx` solution. Implement the cache in the `Assignment` class library and write tests in `Assignment.Tests`, using fake `IZipLookup` implementations instead of real HTTP services.
 
-| Endpoint | Returns |
+| File | Purpose |
 | --- | --- |
-| `GET /people/{user}` | A CSV of 100 people for the given `{user}`. Use your own name or ID. |
-| `GET /people/zip/{zip}` | One CSV line with the city and state for a ZIP code, such as `"Spokane","WA"`. |
-
-The people CSV has this header:
-
-```text
-FirstName,LastName,EmailAddress,ZipCode
-```
-
-Your final CSV adds the two looked-up columns, in this order:
-
-```text
-FirstName,LastName,EmailAddress,ZipCode,City,State
-```
-
-### What can go wrong
-
-By default each request picks a failure mode at random. Most requests succeed, but either endpoint may fail with:
-
-- **Invalid data**
-- **Timeout**
-- **Exception**
-
-It is up to you to discover what each of these looks like and how to handle it. Treat every one of them as something that **will** happen.
-
-While developing or testing, you can force a mode with `?code=None`, `?code=InvalidData`, `?code=Timeout`, or `?code=Exception`. Your finished program must **not** use `code`. It has to cope with the random behavior, so run it **many times** and confirm it always produces a correct file, not just once. A request that fails on one run may succeed on the next attempt.
+| `Location.cs` | The `City` and `State` for a ZIP code. |
+| `IZipLookup.cs` | The (slow, unreliable) service being cached. Your tests provide fakes for it. |
+| `NaiveZipCache.cs` | A cache that works on a single thread but is **not** thread-safe. |
 
 ## Instructions
 
-### Project setup
+### 1. Prove the bug first
 
-- Create a `.slnx` solution containing a class library and a unit test project that references it. ❌✔
-- Add a small console (or other) entry point so the program can run against the live endpoints. The unit tests must **not** call the live endpoints. ❌✔
-- Use a single, reused `HttpClient` (or `IHttpClientFactory`). Do not create a new `HttpClient` per request. ❌✔
+- Write a test that **fails reliably** against `NaiveZipCache` because two concurrent requests for the same ZIP code both call `IZipLookup`. ❌✔
+  - Use a fake `IZipLookup` that returns a `TaskCompletionSource<Location>.Task` you control (a "gate"), so you decide exactly when a lookup finishes.
+  - Do **not** use `Thread.Sleep`, `Task.Delay`, or timing to force the race.
+- Commit this failing test **before** you fix anything, so the commit history shows the bug being caught. ❌✔
+- In your PR description, explain why the naive cache makes duplicate lookups even on a single thread, and name at least one other thread-safety bug in `NaiveZipCache`. ❌✔
 
-### Download and parse
+### 2. Make it thread-safe
 
-- Download the people CSV asynchronously and parse each row into a person model. ❌✔
-- Validate the data you receive from **both** endpoints. Decide, and document, what makes a person's data invalid. ❌✔
-- A person with bad data is **removed**, wherever in the process the problem is discovered. Do not attempt to repair it, and do not stop the whole run because of one bad person. ❌✔
-- Report what was removed and why (for example, a summary of rejected rows and their reasons). Do not silently discard people. ❌✔
+Create a `ZipLookupCache` class (you may rename/replace `NaiveZipCache`) with `GetAsync(string zipCode, CancellationToken cancellationToken = default)`.
 
-### Enrich with city and state
+- Concurrent requests for the same ZIP code result in **exactly one** call to `IZipLookup`. Every caller receives the same result. ❌✔
+- Requests for **different** ZIP codes do not wait on each other. ❌✔
+- Protect shared state with a `System.Threading.Lock`. Do not hold the lock while calling `IZipLookup` or awaiting anything. ❌✔
+  - Hint: a `TaskCompletionSource<Location>` lets you publish a task that other callers can await **before** the lookup has started.
+- In your PR description, explain why `ConcurrentDictionary.GetOrAdd(key, factory)` by itself would **not** guarantee a single lookup. ❌✔
 
-- For each valid person, call the location endpoint and attach the `City` and `State`. ❌✔
-- Look up people **concurrently** (not one after another), but limit how many requests are in flight at once. ❌✔
-- If a person's lookup fails for good, or returns bad data, remove that person from the final CSV. ❌✔
+### 3. Statistics
 
-### Exception handling and resilience
+- Expose hit and miss counts. A miss is a request that started a lookup. A hit is a request served by an existing entry, whether it is completed or still in flight. ❌✔
+- Update the counts with `Interlocked`, not `++`. ❌✔
 
-- Honor a caller-supplied `CancellationToken`. ❌✔
-- Catch only failures you can recover from. Let unexpected exceptions propagate with their original stack traces. ❌✔
-- If the **people CSV itself** cannot be downloaded, fail the run with an exception. Do not write a partial or empty file as though it succeeded. ❌✔
+### 4. Exception handling
 
-### Async/await
+- If a lookup fails, every caller waiting on it observes the **same exception instance**, unwrapped (not an `AggregateException`). ❌✔
+- Failed lookups are **not** cached. The next request for that ZIP code tries again. ❌✔
+- This must hold whether `IZipLookup` returns a faulted task **or** throws before it returns a task. Waiters must never hang. ❌✔
+- Validate arguments as in Assignment 8, with the correct parameter names. ❌✔
 
-- Use `async`/`await` end to end. Do not block with `.Result`, `.Wait()`, or `.GetAwaiter().GetResult()`. ❌✔
-- Async methods accept a `CancellationToken` and pass it down to the calls they make. ❌✔
+### 5. Cancellation
 
-### LINQ
+- A caller's `CancellationToken` cancels only **that caller's wait**. Other callers waiting on the same ZIP code still receive the result, and the shared lookup keeps running. ❌✔
+- Canceled lookups are not cached. ❌✔
+- A request with an already-canceled token does not start a lookup. ❌✔
 
-- Use LINQ for the data shaping: filtering out invalid rows, projecting each person into its enriched form, grouping or counting rejection reasons, and producing the final CSV lines. ❌✔
-- Keep side effects (HTTP calls, file writes) out of your LINQ queries. ❌✔
+### 6. Tests
 
-### Resource management (`IDisposable`)
-
-We expect every disposable resource you create or are handed to be cleaned up deterministically, on the success path **and** on every failure, retry, timeout, and cancellation path.
-
-- Make sure to Dispose what you own. ❌✔
-- A failed run must not leave partial or temporary files behind. ❌✔
-
-### Output
-
-- Write the final CSV with the header above, containing only fully enriched, valid people. ❌✔
-
-### Tests
-
-- Write tests that cover **all** of the required conditions above, including every failure mode on both endpoints, retries, cancellation, bad data, and resource cleanup. ❌✔
+- Test every requirement above using gated fakes. Assert on outcomes (call counts, results, exception instances, statistics), never on elapsed time. ❌✔
+- Add one stress test that makes at least 1,000 concurrent requests across several ZIP codes from multiple threads (for example with `Task.Run`). Verify there is exactly one lookup per ZIP code and that the statistics add up. ❌✔
+- Your tests must pass every run. Run the suite many times before submitting. ❌✔
 
 ## Extra Credit
 
-- Add a circuit-breaker or backoff with jitter, and test it. ❌✔
-- Use a tool to generate an HttpClient wrapper from the OpenAPI specification (Kiota, NSwag, and Swagger are things you want to research). Use only the generated wrapper in your application. The OpenAPI spec can be found at `https://mayhem-marmot-api.livelystone-63fe914c.westus.azurecontainerapps.io/openapi/v1.json`. ❌✔
+- Write a second implementation using `ConcurrentDictionary<string, Lazy<Task<Location>>>`, and run **the same tests** against both implementations (for example with `[DynamicData]`). ❌✔
+- Limit how many lookups can be in flight at once with a `SemaphoreSlim`, dispose it correctly, and prove the limit with gated tests. ❌✔
 
 ## Fundamentals
 
-- Target all projects at .NET 10 (`net10.0`) or .NET 11 (`net11.0`; you will need to fix the `global.json` if you go this route) and use the latest `LangVersion`. ❌✔
-- Enable nullable reference types, .NET analyzers, and code style enforcement for all projects. ❌✔
+- Target all projects at .NET 10 (`net10.0`) and use the latest `LangVersion`. ✔
+- Enable nullable reference types, .NET analyzers, and code style enforcement for all projects. ✔
 - Ensure there are no build errors or warnings, including analyzer warnings. ❌✔
 - All of the above should be unit tested. ❌✔
-- Choose simplicity over complexity.
+- Choose simplicity over complexity. No console app, HTTP calls, or PLINQ are required. ❌✔
