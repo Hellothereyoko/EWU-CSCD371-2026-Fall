@@ -130,7 +130,7 @@ public class ZipLookupCacheTests
         CancelOnceZipLookup lookup = new(expected);
         ZipLookupCache cache = new(lookup);
 
-        await Assert.ThrowsExactlyAsync<OperationCanceledException>(
+        await Assert.ThrowsExactlyAsync<TaskCanceledException>(
             async () => await cache.GetAsync("99163"));
         Location result = await cache.GetAsync("99163");
 
@@ -187,7 +187,7 @@ public class ZipLookupCacheTests
 
         Task<Location> task = cache.GetAsync("99163", cancellation.Token);
 
-        await Assert.ThrowsExactlyAsync<OperationCanceledException>(
+        await Assert.ThrowsExactlyAsync<TaskCanceledException>(
             async () => await task);
         Assert.IsTrue(task.IsCanceled);
         Assert.AreEqual(0, lookup.CallCount("99163"));
@@ -312,7 +312,7 @@ public class ZipLookupCacheTests
             }
         }
 
-        public Task LookupStarted(string zipCode)
+        public Task<bool> LookupStarted(string zipCode)
         {
             TaskCompletionSource<bool> started;
             lock (_lock)
@@ -323,7 +323,7 @@ public class ZipLookupCacheTests
             return started.Task;
         }
 
-        public Task Started(string zipCode)
+        public Task<bool> Started(string zipCode)
         {
             return LookupStarted(zipCode);
         }
