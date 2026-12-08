@@ -24,8 +24,7 @@ public sealed class ZipLookupCache
 
         if (cancellationToken.IsCancellationRequested)
         {
-            return Task.FromException<Location>(
-                new OperationCanceledException(cancellationToken));
+            return Task.FromCanceled<Location>(cancellationToken);
         }
 
         LookupEntry entry;
