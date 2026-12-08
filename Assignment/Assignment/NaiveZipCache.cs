@@ -11,7 +11,7 @@ public class NaiveZipCache(IZipLookup lookup)
 
     public async Task<Location> GetAsync(string zipCode, CancellationToken cancellationToken = default)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(zipCode);
+        ArgumentException.ThrowIfNullOrWhiteSpace(zipCode, nameof(zipCode));
 
         if (_Cache.TryGetValue(zipCode, out Location? location))
         {
