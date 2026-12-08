@@ -24,7 +24,8 @@ public sealed class ZipLookupCache
 
         if (cancellationToken.IsCancellationRequested)
         {
-            return Task.FromCanceled<Location>(cancellationToken);
+            return Task.FromException<Location>(
+                new OperationCanceledException(cancellationToken));
         }
 
         LookupEntry entry;
@@ -51,7 +52,23 @@ public sealed class ZipLookupCache
             _ = StartLookupAsync(zipCode, entry);
         }
 
-        return entry.Task.WaitAsync(cancellationToken);
+        return cancellationToken.CanBeCanceled
+            ? WaitForCallerAsync(entry.Task, cancellationToken)
+            : entry.Task;
+    }
+
+    private static async Task<Location> WaitForCallerAsync(
+        Task<Location> sharedTask,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await sharedTask.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw new OperationCanceledException(cancellationToken);
+        }
     }
 
     private async Task StartLookupAsync(string zipCode, LookupEntry entry)
@@ -62,19 +79,9 @@ public sealed class ZipLookupCache
             Location location = await lookupTask.ConfigureAwait(false);
 
             entry.TrySetResult(location);
-
-            lock (_lock)
-            {
-                if (ReferenceEquals(_entries.GetValueOrDefault(zipCode), entry))
-                {
-                    _entries.Remove(zipCode);
-                }
-            }
         }
         catch (Exception exception)
         {
-            entry.TrySetException(exception);
-
             lock (_lock)
             {
                 if (ReferenceEquals(_entries.GetValueOrDefault(zipCode), entry))
@@ -82,6 +89,8 @@ public sealed class ZipLookupCache
                     _entries.Remove(zipCode);
                 }
             }
+
+            entry.TrySetException(exception);
         }
     }
 
