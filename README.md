@@ -39,7 +39,7 @@ Start from the supplied `Assignment\Assignment.slnx` solution. Implement the cac
   - [x] Use a fake `IZipLookup` that returns a controlled `TaskCompletionSource<Location>.Task` gate.
   - [x] Do **not** use `Thread.Sleep`, `Task.Delay`, or timing to force the race.
 - [x] Commit this failing test **before** you fix anything, so the commit history shows the bug being caught.
-- [ ] In your PR description, explain why the naive cache makes duplicate lookups even on a single thread, and name at least one other thread-safety bug in `NaiveZipCache`.
+- [X] In your PR description, explain why the naive cache makes duplicate lookups even on a single thread, and name at least one other thread-safety bug in `NaiveZipCache`.
 
 ### 2. Make it thread-safe
 
@@ -49,7 +49,7 @@ Create a `ZipLookupCache` class (you may rename/replace `NaiveZipCache`) with `G
 - [x] Requests for **different** ZIP codes do not wait on each other.
 - [x] Protect shared state with a `System.Threading.Lock`. Do not hold the lock while calling `IZipLookup` or awaiting anything.
   - Hint: a `TaskCompletionSource<Location>` lets you publish a task that other callers can await **before** the lookup has started.
-- [ ] In your PR description, explain why `ConcurrentDictionary.GetOrAdd(key, factory)` by itself would **not** guarantee a single lookup.
+- [X] In your PR description, explain why `ConcurrentDictionary.GetOrAdd(key, factory)` by itself would **not** guarantee a single lookup.
 
 ### 3. Statistics
 
@@ -85,5 +85,5 @@ Create a `ZipLookupCache` class (you may rename/replace `NaiveZipCache`) with `G
 - [x] Target all projects at .NET 10 (`net10.0`) and use the latest `LangVersion`.
 - [x] Enable nullable reference types, .NET analyzers, and code style enforcement for all projects.
 - [x] Ensure there are no build errors or warnings, including analyzer warnings.
-- [ ] All of the above should be unit tested.
+- [X] All of the above should be unit tested.
 - [x] Choose simplicity over complexity. No console app, HTTP calls, or PLINQ are required.
