@@ -107,53 +107,64 @@ public class ZipLookupCacheTests
     }
 
     [TestMethod]
-    public async Task SynchronouslyThrownLookupIsNotCached()
+    public async Task SynchronousLookupExceptionIsSharedWithWaitersAndNotCached()
     {
         InvalidOperationException expected = new("Lookup threw");
         Location result = new("Cheney", "WA");
-        ThrowOnceZipLookup lookup = new(expected, result);
+        GatedThrowOnceZipLookup lookup = new(expected, result);
         ZipLookupCache cache = new(lookup);
 
-        Exception exception = await CaptureExceptionAsync(cache.GetAsync("99163"));
-        Location retryResult = await cache.GetAsync("99163");
+        Task<Location> first = Task.Run(() => cache.GetAsync("99163"));
+        await lookup.Started;
+        Task<Location> second;
+        int callCount;
+        try
+        {
+            second = cache.GetAsync("99163");
+            callCount = lookup.CallCount;
+        }
+        finally
+        {
+            lookup.Release();
+        }
 
-        Assert.AreSame(expected, exception);
+        Exception firstException = await CaptureExceptionAsync(first);
+        Exception secondException = await CaptureExceptionAsync(second);
+
+        Assert.AreEqual(1, callCount);
+        Assert.AreSame(expected, firstException);
+        Assert.AreSame(expected, secondException);
+        Assert.AreEqual(1, lookup.CallCount);
+
+        Location retryResult = await cache.GetAsync("99163");
         Assert.AreEqual(result, retryResult);
         Assert.AreEqual(2, lookup.CallCount);
+        Assert.AreEqual(1, cache.Hits);
         Assert.AreEqual(2, cache.Misses);
     }
 
     [TestMethod]
     public async Task CanceledLookupIsNotCached()
     {
+        GatedZipLookup lookup = new();
         Location expected = new("Cheney", "WA");
-        CancelOnceZipLookup lookup = new(expected);
-        ZipLookupCache cache = new(lookup);
-
-        await Assert.ThrowsExactlyAsync<TaskCanceledException>(
-            async () => await cache.GetAsync("99163"));
-        Location result = await cache.GetAsync("99163");
-
-        Assert.AreEqual(expected, result);
-        Assert.AreEqual(2, lookup.CallCount);
-        Assert.AreEqual(2, cache.Misses);
-    }
-
-    [TestMethod]
-    public async Task SynchronousLookupExceptionIsPublishedToWaiters()
-    {
-        InvalidOperationException expected = new("Lookup threw");
-        IZipLookup lookup = new ThrowingZipLookup(expected);
         ZipLookupCache cache = new(lookup);
 
         Task<Location> first = cache.GetAsync("99163");
-        Task<Location> second = cache.GetAsync("99163");
+        await lookup.Started("99163");
+        lookup.Cancel("99163");
 
-        Exception firstException = await CaptureExceptionAsync(first);
-        Exception secondException = await CaptureExceptionAsync(second);
+        await Assert.ThrowsExactlyAsync<TaskCanceledException>(
+            async () => await first);
 
-        Assert.AreSame(expected, firstException);
-        Assert.AreSame(expected, secondException);
+        Task<Location> retry = cache.GetAsync("99163");
+        Assert.AreEqual(2, lookup.CallCount("99163"));
+        lookup.Complete("99163", expected);
+        Location result = await retry;
+
+        Assert.AreEqual(expected, result);
+        Assert.AreEqual(2, lookup.CallCount("99163"));
+        Assert.AreEqual(2, cache.Misses);
     }
 
     [TestMethod]
@@ -212,24 +223,47 @@ public class ZipLookupCacheTests
         GatedZipLookup lookup = new();
         ZipLookupCache cache = new(lookup);
         string[] zipCodes = ["99163", "98004", "97201", "84101", "10001"];
+        const int workerCount = 5;
+        const int requestsPerWorker = 200;
+        const int requestCount = workerCount * requestsPerWorker;
+        using Barrier start = new(workerCount);
+        int[] workerThreadIds = new int[workerCount];
+        Task<Location>[] requests = new Task<Location>[requestCount];
 
-        Task<Location>[] requests = Enumerable.Range(0, 1000)
-            .Select(index => Task.Run(
-                () => cache.GetAsync(zipCodes[index % zipCodes.Length])))
+        Task[] workers = Enumerable.Range(0, workerCount)
+            .Select(worker => Task.Factory.StartNew(
+                () =>
+                {
+                    workerThreadIds[worker] = Environment.CurrentManagedThreadId;
+                    start.SignalAndWait();
+
+                    for (int request = 0; request < requestsPerWorker; request++)
+                    {
+                        int index = worker * requestsPerWorker + request;
+                        requests[index] = cache.GetAsync(zipCodes[index % zipCodes.Length]);
+                    }
+                },
+                CancellationToken.None,
+                TaskCreationOptions.LongRunning,
+                TaskScheduler.Default))
             .ToArray();
 
+        await Task.WhenAll(workers);
+        Assert.AreEqual(workerCount, workerThreadIds.Distinct().Count());
         await Task.WhenAll(zipCodes.Select(lookup.Started));
         foreach (string zipCode in zipCodes)
         {
+            Assert.AreEqual(1, lookup.CallCount(zipCode));
             lookup.Complete(zipCode, new Location($"City-{zipCode}", "WA"));
         }
 
         Location[] results = await Task.WhenAll(requests);
 
+        Assert.AreEqual(requestCount, results.Length);
         Assert.AreEqual(zipCodes.Length, lookup.TotalCallCount);
-        Assert.AreEqual(1000, cache.Hits + cache.Misses);
+        Assert.AreEqual(requestCount, cache.Hits + cache.Misses);
         Assert.AreEqual(5, cache.Misses);
-        Assert.AreEqual(995, cache.Hits);
+        Assert.AreEqual(requestCount - zipCodes.Length, cache.Hits);
     }
 
     private static async Task<Exception> CaptureExceptionAsync(Task<Location> task)
@@ -246,51 +280,34 @@ public class ZipLookupCacheTests
         }
     }
 
-    private sealed class ThrowingZipLookup(Exception exception) : IZipLookup
+    private sealed class GatedThrowOnceZipLookup(Exception exception, Location result) : IZipLookup
     {
+        private readonly TaskCompletionSource<bool> _started =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource<bool> _release =
+            new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _callCount;
+
+        public int CallCount => Volatile.Read(ref _callCount);
+        public Task<bool> Started => _started.Task;
+
+        public void Release()
+        {
+            _release.TrySetResult(true);
+        }
+
         public Task<Location> LookupAsync(
             string zipCode,
             CancellationToken cancellationToken = default)
         {
+            if (Interlocked.Increment(ref _callCount) != 1)
+            {
+                return Task.FromResult(result);
+            }
+
+            _started.TrySetResult(true);
+            _release.Task.GetAwaiter().GetResult();
             throw exception;
-        }
-    }
-
-    private sealed class ThrowOnceZipLookup(Exception exception, Location result) : IZipLookup
-    {
-        private int _callCount;
-
-        public int CallCount => Volatile.Read(ref _callCount);
-
-        public Task<Location> LookupAsync(
-            string zipCode,
-            CancellationToken cancellationToken = default)
-        {
-            if (Interlocked.Increment(ref _callCount) == 1)
-            {
-                throw exception;
-            }
-
-            return Task.FromResult(result);
-        }
-    }
-
-    private sealed class CancelOnceZipLookup(Location result) : IZipLookup
-    {
-        private int _callCount;
-
-        public int CallCount => Volatile.Read(ref _callCount);
-
-        public Task<Location> LookupAsync(
-            string zipCode,
-            CancellationToken cancellationToken = default)
-        {
-            if (Interlocked.Increment(ref _callCount) == 1)
-            {
-                return Task.FromCanceled<Location>(new CancellationToken(canceled: true));
-            }
-
-            return Task.FromResult(result);
         }
     }
 
@@ -356,6 +373,17 @@ public class ZipLookupCacheTests
             }
 
             lookup.TrySetException(exception);
+        }
+
+        public void Cancel(string zipCode)
+        {
+            TaskCompletionSource<Location> lookup;
+            lock (_lock)
+            {
+                lookup = GetLookup(zipCode);
+            }
+
+            lookup.TrySetCanceled();
         }
 
         public Task<Location> LookupAsync(

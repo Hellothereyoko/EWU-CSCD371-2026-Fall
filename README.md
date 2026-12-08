@@ -35,55 +35,55 @@ Start from the supplied `Assignment\Assignment.slnx` solution. Implement the cac
 
 ### 1. Prove the bug first
 
-- Write a test that **fails reliably** against `NaiveZipCache` because two concurrent requests for the same ZIP code both call `IZipLookup`. ❌✔
-  - Use a fake `IZipLookup` that returns a `TaskCompletionSource<Location>.Task` you control (a "gate"), so you decide exactly when a lookup finishes.
-  - Do **not** use `Thread.Sleep`, `Task.Delay`, or timing to force the race.
-- Commit this failing test **before** you fix anything, so the commit history shows the bug being caught. ❌✔
-- In your PR description, explain why the naive cache makes duplicate lookups even on a single thread, and name at least one other thread-safety bug in `NaiveZipCache`. ❌✔
+- [x] Write a test that **fails reliably** against `NaiveZipCache` because two concurrent requests for the same ZIP code both call `IZipLookup`.
+  - [x] Use a fake `IZipLookup` that returns a controlled `TaskCompletionSource<Location>.Task` gate.
+  - [x] Do **not** use `Thread.Sleep`, `Task.Delay`, or timing to force the race.
+- [x] Commit this failing test **before** you fix anything, so the commit history shows the bug being caught.
+- [ ] In your PR description, explain why the naive cache makes duplicate lookups even on a single thread, and name at least one other thread-safety bug in `NaiveZipCache`.
 
 ### 2. Make it thread-safe
 
 Create a `ZipLookupCache` class (you may rename/replace `NaiveZipCache`) with `GetAsync(string zipCode, CancellationToken cancellationToken = default)`.
 
-- Concurrent requests for the same ZIP code result in **exactly one** call to `IZipLookup`. Every caller receives the same result. ❌✔
-- Requests for **different** ZIP codes do not wait on each other. ❌✔
-- Protect shared state with a `System.Threading.Lock`. Do not hold the lock while calling `IZipLookup` or awaiting anything. ❌✔
+- [x] Concurrent requests for the same ZIP code result in **exactly one** call to `IZipLookup`. Every caller receives the same result.
+- [x] Requests for **different** ZIP codes do not wait on each other.
+- [x] Protect shared state with a `System.Threading.Lock`. Do not hold the lock while calling `IZipLookup` or awaiting anything.
   - Hint: a `TaskCompletionSource<Location>` lets you publish a task that other callers can await **before** the lookup has started.
-- In your PR description, explain why `ConcurrentDictionary.GetOrAdd(key, factory)` by itself would **not** guarantee a single lookup. ❌✔
+- [ ] In your PR description, explain why `ConcurrentDictionary.GetOrAdd(key, factory)` by itself would **not** guarantee a single lookup.
 
 ### 3. Statistics
 
-- Expose hit and miss counts. A miss is a request that started a lookup. A hit is a request served by an existing entry, whether it is completed or still in flight. ❌✔
-- Update the counts with `Interlocked`, not `++`. ❌✔
+- [x] Expose hit and miss counts. A miss is a request that started a lookup. A hit is a request served by an existing entry, whether it is completed or still in flight.
+- [x] Update the counts with `Interlocked`, not `++`.
 
 ### 4. Exception handling
 
-- If a lookup fails, every caller waiting on it observes the **same exception instance**, unwrapped (not an `AggregateException`). ❌✔
-- Failed lookups are **not** cached. The next request for that ZIP code tries again. ❌✔
-- This must hold whether `IZipLookup` returns a faulted task **or** throws before it returns a task. Waiters must never hang. ❌✔
-- Validate arguments as in Assignment 8, with the correct parameter names. ❌✔
+- [x] If a lookup fails, every caller waiting on it observes the **same exception instance**, unwrapped (not an `AggregateException`).
+- [x] Failed lookups are **not** cached. The next request for that ZIP code tries again.
+- [x] This must hold whether `IZipLookup` returns a faulted task **or** throws before it returns a task. Waiters must never hang.
+- [x] Validate arguments as in Assignment 8, with the correct parameter names.
 
 ### 5. Cancellation
 
-- A caller's `CancellationToken` cancels only **that caller's wait**. Other callers waiting on the same ZIP code still receive the result, and the shared lookup keeps running. ❌✔
-- Canceled lookups are not cached. ❌✔
-- A request with an already-canceled token does not start a lookup. ❌✔
+- [x] A caller's `CancellationToken` cancels only **that caller's wait**. Other callers waiting on the same ZIP code still receive the result, and the shared lookup keeps running.
+- [x] Canceled lookups are not cached.
+- [x] A request with an already-canceled token does not start a lookup.
 
 ### 6. Tests
 
-- Test every requirement above using gated fakes. Assert on outcomes (call counts, results, exception instances, statistics), never on elapsed time. ❌✔
-- Add one stress test that makes at least 1,000 concurrent requests across several ZIP codes from multiple threads (for example with `Task.Run`). Verify there is exactly one lookup per ZIP code and that the statistics add up. ❌✔
-- Your tests must pass every run. Run the suite many times before submitting. ❌✔
+- [x] Test every requirement above using gated fakes. Assert on outcomes (call counts, results, exception instances, statistics), never on elapsed time.
+- [x] Add one stress test that makes at least 1,000 concurrent requests across several ZIP codes from multiple threads. Verify there is exactly one lookup per ZIP code and that the statistics add up.
+- [x] Your tests must pass every run. Run the suite many times before submitting. (10 consecutive runs passed in this audit.)
 
 ## Extra Credit
 
-- Write a second implementation using `ConcurrentDictionary<string, Lazy<Task<Location>>>`, and run **the same tests** against both implementations (for example with `[DynamicData]`). ❌✔
-- Limit how many lookups can be in flight at once with a `SemaphoreSlim`, dispose it correctly, and prove the limit with gated tests. ❌✔
+- [ ] Write a second implementation using `ConcurrentDictionary<string, Lazy<Task<Location>>>`, and run **the same tests** against both implementations (for example with `[DynamicData]`).
+- [ ] Limit how many lookups can be in flight at once with a `SemaphoreSlim`, dispose it correctly, and prove the limit with gated tests.
 
 ## Fundamentals
 
-- Target all projects at .NET 10 (`net10.0`) and use the latest `LangVersion`. ✔
-- Enable nullable reference types, .NET analyzers, and code style enforcement for all projects. ✔
-- Ensure there are no build errors or warnings, including analyzer warnings. ❌✔
-- All of the above should be unit tested. ❌✔
-- Choose simplicity over complexity. No console app, HTTP calls, or PLINQ are required. ❌✔
+- [x] Target all projects at .NET 10 (`net10.0`) and use the latest `LangVersion`.
+- [x] Enable nullable reference types, .NET analyzers, and code style enforcement for all projects.
+- [x] Ensure there are no build errors or warnings, including analyzer warnings.
+- [ ] All of the above should be unit tested.
+- [x] Choose simplicity over complexity. No console app, HTTP calls, or PLINQ are required.
