@@ -46,6 +46,21 @@ public class ZipLookupCacheTests
     }
 
     [TestMethod]
+    public async Task NaiveCacheConcurrentRequestsStartDuplicateLookups()
+    {
+        ConcurrentGateZipLookup lookup = new();
+        NaiveZipCache cache = new(lookup);
+
+        Task<Location> first = cache.GetAsync("99163");
+        Task<Location> second = cache.GetAsync("99163");
+
+        lookup.CompleteAll(new Location("Cheney", "WA"));
+        await Task.WhenAll(first, second);
+
+        Assert.AreEqual(1, lookup.CallCount);
+    }
+
+    [TestMethod]
     public async Task HitsAndMissesCountInflightAndCachedRequests()
     {
         GatedZipLookup lookup = new();
@@ -220,6 +235,53 @@ public class ZipLookupCacheTests
             CancellationToken cancellationToken = default)
         {
             throw exception;
+        }
+    }
+
+    private sealed class ConcurrentGateZipLookup : IZipLookup
+    {
+        private readonly Lock _lock = new();
+        private readonly List<TaskCompletionSource<Location>> _lookups = [];
+
+        public int CallCount
+        {
+            get
+            {
+                lock (_lock)
+                {
+                    return _lookups.Count;
+                }
+            }
+        }
+
+        public Task<Location> LookupAsync(
+            string zipCode,
+            CancellationToken cancellationToken = default)
+        {
+            TaskCompletionSource<Location> lookup =
+                new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            lock (_lock)
+            {
+                _lookups.Add(lookup);
+            }
+
+            return lookup.Task;
+        }
+
+        public void CompleteAll(Location location)
+        {
+            TaskCompletionSource<Location>[] lookups;
+
+            lock (_lock)
+            {
+                lookups = _lookups.ToArray();
+            }
+
+            foreach (TaskCompletionSource<Location> lookup in lookups)
+            {
+                lookup.TrySetResult(location);
+            }
         }
     }
 
